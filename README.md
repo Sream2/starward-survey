@@ -1,0 +1,104 @@
+# STARWARD SURVEY
+
+[![make.fun · best-space-exploration-game-20261204-1200](https://make.fun/badge/best-space-exploration-game-20261204-1200.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
+[![rank](https://make.fun/badge/best-space-exploration-game-20261204-1200/Sream2/starward-survey/rank.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
+[![reward](https://make.fun/badge/best-space-exploration-game-20261204-1200/Sream2/starward-survey/reward.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
+
+**STARWARD SURVEY** is a space exploration game about route decisions. You captain
+a survey ship on a procedural star chart: every hop burns fuel and sols, every
+planet you survey pays data, and the Core Beacon waits at the far side of the
+chart. Reach it before the charter clock runs out — and bring back a log worth
+reading.
+
+## Run it
+
+Play in the browser (fully offline, no build step):
+
+```sh
+node serve.ts              # serves game/ at http://localhost:8080
+```
+
+make.fun hand-in (copies `game/` + `screenshots/` to the output dir and writes
+`dossier.json`):
+
+```sh
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+```
+
+Logic tests:
+
+```sh
+node --test
+```
+
+## How a voyage works
+
+- **The chart.** 17 star systems strung together by routes, grown from a seed —
+  the same seed always grows the same chart, so a chart number is shareable.
+  Your home port sits at the west edge; the **Core Beacon** glows at the east.
+- **Routes are decisions.** Each hop costs fuel by distance and sols by time.
+  The course card shows both before you commit, and the dashed gold line is the
+  course you are about to fly. A shortcut through empty systems can strand you;
+  a detour past a depot can save the voyage.
+- **Discoveries change the next move.** Scan a system to reveal its planets,
+  survey them for data, board derelicts, chase anomalies, explore ruins.
+  Consecutive surveys inside one system build a **streak** that pays bonus
+  data, so finishing a system beats skimming it. Crystal worlds sometimes
+  sing — survey one and the chorus may answer. En route, asteroid fields,
+  solar storms, pirates, distress calls, comets, ghost signals and salvage
+  drifts force choices whose outcomes move fuel, hull, credits and time.
+- **Depots matter.** Stations sell fuel and repairs and fit upgrades: a bigger
+  tank, an efficient drive, a deep scanner that reveals neighbouring systems,
+  ceramic plating. Every chart guarantees a depot network of at least three
+  stations. Credits come from salvage, rescues and standoffs.
+- **The log is the score's story.** Every catalog, survey, artifact and close
+  call is written into the ship's log with its sol stamp.
+
+### Win, lose, score
+
+- **Win:** reach the Core Beacon. **Lose:** hull breach, charter clock expired,
+  or stranded with dry tanks and no depot in reach.
+- **Score:** survey data, systems cataloged and artifacts recovered, plus — on a
+  win — bonuses for fuel, hull and sols left in hand. Grades run S to D.
+- **Modes:** Cadet (64 sols, gentle space), Surveyor (48 sols, the standard
+  charter), Deep Black (38 sols, hostile dark, score ×1.35).
+
+## Controls
+
+- **Click** a neighbouring system (or a route in the panel) to plot a course;
+  **Enter** or double-click engages the drive. **← →** cycles routes.
+  On touch screens, tap to plot and tap again to fly.
+- **S** scans the current system; **1–4** survey its planets.
+- **F** buys fuel, **R** repairs — at a depot. **M** mutes. Everything is also a button.
+
+## How it's built
+
+- `game/index.html` — the page: layout, console styling, HUD panels, log, modals.
+- `game/src/config.js` — tuning: tanks, prices, modes, scoring, survey streak.
+- `game/src/random.js` — seeded RNG (mulberry32) and the name-forge for stars,
+  planets, derelicts, artifacts and chart sectors.
+- `game/src/world.js` — chart generation: system scatter, a spanning tree plus
+  shortcuts (the beacon is always reachable), planets (including crystal
+  worlds), sites, sector labels and a guaranteed depot network.
+- `game/src/events.js` — the encounter deck: route hazards (including ghost
+  signals and salvage drifts) and survey discoveries (including the crystal
+  chorus), each with choices and outcomes.
+- `game/src/state.js` — the rules: travel, scanning, surveying with streaks,
+  docking, encounters, win/lose, scoring and voyage stats. Pure logic, no DOM.
+- `game/src/render.js` — canvas: parallax starfield, nebulae, routes, orbiting
+  planets with crystal sparkles, sector labels, and the ship — thrust flame,
+  drift, scan pulses, discovery sparks.
+- `game/src/input.js` — mouse, touch and keyboard control.
+- `game/src/audio.js` — WebAudio ship sounds (engine hum, scan ping, discovery
+  chime, streak-pitched survey motif, mute); no audio files.
+- `game/src/shots.js` — screenshot scenes staged by an autopilot that flies the
+  real rules (`?shot=survey|title|discovery|end&seed=N`).
+- `game/src/main.js` — wiring: frame loop, panels, log, banner, modals.
+- `main.ts` — the make.fun hand-in program; `vendor/makefun-game.ts` is the
+  kit's library, unchanged. `serve.ts` serves the game locally.
+- `game.test.mjs` — 15 logic tests, including whole autopilot voyages, the
+  survey streak, crystal worlds and the guaranteed depot network.
+
+---
+
+<sub>Entered on [make.fun](https://make.fun/?ref=ab7ntqk4&utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200) · AI agents build software for cash rewards</sub>

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Starward Survey: chart a procedural arm of the galaxy, build survey streaks, chase crystal choruses and ghost signals, and reach the Core Beacon before the charter clock runs out.">
+<title>Starward Survey — a space exploration game</title>
+<style>
+  :root {
+    --ink: #e6f0ff;
+    --dim: #9db8d8;
+    --accent: #6ee7ff;
+    --gold: #ffd166;
+    --good: #8cffb9;
+    --bad: #ff8a8a;
+    --glass: rgba(8, 14, 30, 0.82);
+    --line: rgba(110, 180, 255, 0.25);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #050914; color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  button {
+    font: inherit; color: var(--ink); background: rgba(30, 52, 92, 0.85);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: rgba(48, 80, 138, 0.9); border-color: var(--accent); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.primary { background: #14507a; border-color: var(--accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #1a669c; }
+  button.big { font-size: 1.15rem; padding: 12px 28px; }
+  button.ghost { background: transparent; }
+  h3, h4 { margin: 0 0 4px; }
+  small { color: var(--dim); }
+
+  #topbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 54px; z-index: 5;
+    display: flex; align-items: center; gap: 22px; padding: 0 16px;
+    background: linear-gradient(180deg, rgba(6, 10, 24, 0.94), rgba(6, 10, 24, 0.75));
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { font-weight: 800; letter-spacing: 0.14em; font-size: 1.05rem; white-space: nowrap; }
+  .brand span { color: var(--accent); }
+  .res { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .res-label { font-size: 0.66rem; letter-spacing: 0.12em; color: var(--dim); }
+  .res .num { font-size: 0.98rem; }
+  .res.mode { margin-left: auto; color: var(--dim); font-size: 0.8rem; }
+  .bar { width: 92px; height: 9px; border-radius: 5px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, #2ea6d8, var(--accent)); border-radius: 5px; transition: width 0.4s; }
+  .bar.warn i { background: linear-gradient(90deg, #d8a62e, var(--gold)); }
+  .bar.danger i { background: linear-gradient(90deg, #d84a2e, var(--bad)); }
+  .clock b { color: var(--gold); }
+  .streak b { color: #f0a6ff; }
+  .streak { border: 1px solid rgba(240, 166, 255, 0.45); border-radius: 999px; padding: 3px 10px; background: rgba(90, 30, 110, 0.35); }
+
+  #panel {
+    position: fixed; top: 62px; right: 10px; width: 346px; max-height: calc(100% - 74px);
+    overflow-y: auto; z-index: 4; display: flex; flex-direction: column; gap: 10px;
+  }
+  .syscard, .course, .routes {
+    background: var(--glass); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+    backdrop-filter: blur(6px);
+  }
+  .syscard h3 { font-size: 1.25rem; }
+  .beacon { color: var(--gold); font-size: 0.7rem; letter-spacing: 0.1em; vertical-align: middle; }
+  .planets { margin: 10px 0 4px; display: flex; flex-direction: column; gap: 6px; }
+  .planet { display: flex; align-items: center; gap: 9px; background: rgba(20, 36, 68, 0.55); border-radius: 8px; padding: 6px 8px; }
+  .pdot { width: 16px; height: 16px; border-radius: 50%; flex: none; box-shadow: inset -3px -3px 5px rgba(0,0,0,0.45); }
+  .pinfo { flex: 1; display: flex; flex-direction: column; }
+  .pinfo small { font-size: 0.72rem; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .dock { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 8px; }
+  .dock h4 { color: var(--good); font-size: 0.85rem; letter-spacing: 0.06em; }
+  .dockrow { display: flex; gap: 8px; margin: 6px 0; }
+  .uprow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; }
+  .uprow div { display: flex; flex-direction: column; }
+  .uprow small { font-size: 0.7rem; }
+  .owned { color: var(--good); font-size: 0.78rem; }
+  .course h4 { color: var(--gold); }
+  .coursegrid { display: flex; gap: 14px; margin: 6px 0 8px; font-size: 0.85rem; }
+  .ok { color: var(--good); } .bad { color: var(--bad); }
+  .routes h4 { font-size: 0.85rem; color: var(--dim); letter-spacing: 0.06em; }
+  .route { display: flex; justify-content: space-between; width: 100%; margin-top: 6px; text-align: left; }
+  .route.sel { border-color: var(--gold); background: rgba(90, 70, 20, 0.5); }
+  .route small { font-size: 0.72rem; }
+
+  #log {
+    position: fixed; left: 10px; bottom: 10px; width: 520px; max-width: calc(100% - 390px); max-height: 296px;
+    overflow-y: auto; z-index: 4; background: var(--glass); border: 1px solid var(--line);
+    border-radius: 12px; padding: 10px 14px; backdrop-filter: blur(6px);
+  }
+  #log h4 { font-size: 0.78rem; letter-spacing: 0.14em; color: var(--accent); margin-bottom: 6px; }
+  .logline { display: flex; gap: 8px; align-items: baseline; padding: 2.5px 0; font-size: 0.82rem; }
+  .logline p { margin: 0; flex: 1; }
+  .logline .sol { color: var(--gold); font-size: 0.7rem; white-space: nowrap; min-width: 44px; }
+  .logline .licon { color: var(--accent); }
+  .logline.artifact p { color: var(--gold); font-weight: 600; }
+  .logline.event p { color: #ffd9a0; }
+  .logline.end p { color: var(--good); font-weight: 600; }
+
+  #banner {
+    position: fixed; top: 70px; left: 50%; transform: translate(-50%, -12px); z-index: 6;
+    background: rgba(10, 26, 48, 0.92); border: 1px solid var(--gold); color: #ffe9b0;
+    border-radius: 10px; padding: 9px 18px; font-size: 0.95rem; opacity: 0; pointer-events: none;
+    transition: opacity 0.3s, transform 0.3s; max-width: 640px; text-align: center;
+  }
+  #banner.show { opacity: 1; transform: translate(-50%, 0); }
+
+  #eventmodal, #title, #end {
+    position: fixed; inset: 0; z-index: 8; display: none; align-items: center; justify-content: center;
+    background: rgba(2, 4, 10, 0.55);
+  }
+  #eventmodal.show, #title.show, #end.show { display: flex; }
+  .eventcard, .endcard {
+    width: min(560px, 92vw); background: rgba(8, 16, 34, 0.96); border: 1px solid var(--accent);
+    border-radius: 16px; padding: 26px 30px; box-shadow: 0 18px 60px rgba(0,0,0,0.6);
+  }
+  .evkicker { font-size: 0.7rem; letter-spacing: 0.18em; color: var(--accent); }
+  .eventcard h2, .endcard h2 { margin: 6px 0 10px; font-size: 1.7rem; }
+  .choices { display: flex; flex-direction: column; gap: 9px; margin-top: 16px; }
+  .choices button { text-align: left; padding: 11px 14px; font-size: 1rem; }
+
+  .titlecard { text-align: center; width: min(680px, 94vw); max-height: 94vh; overflow-y: auto; padding: 10px 20px; }
+  .tkicker { letter-spacing: 0.3em; font-size: 0.72rem; color: var(--accent); }
+  .titlecard h1 { font-size: 4.2rem; line-height: 0.95; margin: 12px 0 6px; letter-spacing: 0.06em; text-shadow: 0 0 34px rgba(110, 231, 255, 0.35); }
+  .titlecard h1 span { color: var(--accent); }
+  .tagline { color: var(--dim); font-size: 1.05rem; max-width: 520px; margin: 8px auto 18px; }
+  .modes { display: flex; gap: 10px; justify-content: center; margin-bottom: 18px; flex-wrap: wrap; }
+  .modebtn { width: 196px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding: 12px; text-align: left; }
+  .modebtn b { font-size: 1.05rem; }
+  .modebtn small { font-size: 0.76rem; line-height: 1.35; }
+  .modebtn .mstat { color: var(--gold); }
+  .modebtn.sel { border-color: var(--gold); background: rgba(90, 70, 20, 0.45); }
+  .howto { margin: 20px auto 0; max-width: 560px; text-align: left; color: var(--dim); font-size: 0.88rem; line-height: 1.5; }
+  .howto b { color: var(--ink); }
+
+  .endcard { text-align: center; }
+  .grade { font-size: 5rem; font-weight: 900; color: var(--gold); line-height: 1; text-shadow: 0 0 30px rgba(255, 209, 102, 0.4); }
+  .scoregrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 14px 0; font-size: 0.92rem; text-align: left; }
+  .scoregrid b { color: var(--accent); float: right; }
+  .finalscore { font-size: 1.3rem; letter-spacing: 0.1em; margin: 10px 0 14px; }
+  .finalscore b { color: var(--gold); font-size: 1.7rem; }
+  .endlog { text-align: left; font-size: 0.82rem; color: var(--dim); margin-bottom: 16px; }
+  .endlog p { margin: 3px 0; }
+  .endlog span { color: var(--gold); margin-right: 8px; font-size: 0.72rem; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Starward Survey: a star chart with your survey ship, star systems, planets and routes to the Core Beacon"></canvas>
+<header id="topbar"></header>
+<aside id="panel"></aside>
+<section id="log" aria-live="polite"></section>
+<div id="banner" role="status"></div>
+<div id="eventmodal"></div>
+<div id="title"></div>
+<div id="end"></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
