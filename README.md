@@ -73,30 +73,41 @@ node --test
 
 ## How it's built
 
+The game is plain static files — one HTML page and eleven ES modules, no build
+step, no network requests, no audio files (the ship's sounds are synthesized
+with WebAudio). The rules are pure logic with no DOM in sight, which is what
+lets the test suite fly whole voyages headlessly.
+
 - `game/index.html` — the page: layout, console styling, HUD panels, log, modals.
-- `game/src/config.js` — tuning: tanks, prices, modes, scoring, survey streak.
-- `game/src/random.js` — seeded RNG (mulberry32) and the name-forge for stars,
-  planets, derelicts, artifacts and chart sectors.
-- `game/src/world.js` — chart generation: system scatter, a spanning tree plus
-  shortcuts (the beacon is always reachable), planets (including crystal
-  worlds), sites, sector labels and a guaranteed depot network.
-- `game/src/events.js` — the encounter deck: route hazards (including ghost
-  signals and salvage drifts) and survey discoveries (including the crystal
-  chorus), each with choices and outcomes.
-- `game/src/state.js` — the rules: travel, scanning, surveying with streaks,
-  docking, encounters, win/lose, scoring and voyage stats. Pure logic, no DOM.
-- `game/src/render.js` — canvas: parallax starfield, nebulae, routes, orbiting
-  planets with crystal sparkles, sector labels, and the ship — thrust flame,
-  drift, scan pulses, discovery sparks.
-- `game/src/input.js` — mouse, touch and keyboard control.
-- `game/src/audio.js` — WebAudio ship sounds (engine hum, scan ping, discovery
-  chime, streak-pitched survey motif, mute); no audio files.
-- `game/src/shots.js` — screenshot scenes staged by an autopilot that flies the
-  real rules (`?shot=survey|title|discovery|end&seed=N`).
-- `game/src/main.js` — wiring: frame loop, panels, log, banner, modals.
+- `game/src/config.js` — the balance sheet: chart size, tanks, prices, the
+  three charters, the streak ladder and the scoring table.
+- `game/src/random.js` — seeded randomness (mulberry32) and the name-forge for
+  stars, worlds, derelicts, artifacts and chart sectors.
+- `game/src/world.js` — chart generation in four passes: scatter, routes (a
+  spanning tree plus shortcuts, so the beacon is always reachable), stocking
+  (worlds including crystal worlds, sites, sector labels) and the guaranteed
+  depot network.
+- `game/src/events.js` — the encounter deck: route hazards (asteroids,
+  distress calls, storms, pirates, comets, ghost signals, salvage drifts) and
+  survey discoveries (ruins, life-signs, the crystal chorus, derelicts,
+  anomalies), each with choices whose outcomes move the ship's resources.
+- `game/src/state.js` — the voyage rules: travel, scanning, surveying with
+  streaks, docking, encounters, win/lose and scoring. Pure logic, no DOM.
+- `game/src/render.js` — the canvas chart: parallax starfield, nebulae,
+  routes, orbiting worlds with crystal sparkles, sector labels, scan pulses
+  and the ship with its thrust flame and drift.
+- `game/src/input.js` — mouse, touch and keyboard, funnelled into one set of
+  intent hooks.
+- `game/src/audio.js` — WebAudio ship sounds: engine hum, scan ping, discovery
+  chime, a survey motif that climbs with the streak, and the mute switch.
+- `game/src/shots.js` — screenshot scenes (`?shot=survey|title|discovery|end&seed=N`)
+  staged by an autopilot that plays the real rules.
+- `game/src/main.js` — the wiring: frame loop, console panels, ship's log,
+  discovery banner, encounter/title/end modals.
 - `main.ts` — the make.fun hand-in program; `vendor/makefun-game.ts` is the
   kit's library, unchanged. `serve.ts` serves the game locally.
-- `game.test.mjs` — 15 logic tests, including whole autopilot voyages, the
+- `game.test.mjs` — 18 logic tests: chart connectivity and determinism, the
+  depot economy, encounters, whole autopilot voyages, the beacon win, the
   survey streak, crystal worlds and the guaranteed depot network.
 
 ---

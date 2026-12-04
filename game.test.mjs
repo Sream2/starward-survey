@@ -1,39 +1,59 @@
-// STARWARD SURVEY logic tests: chart generation, the economy, encounters, and
-// whole voyages flown by the autopilot. Run with `node --test`.
+// STARWARD SURVEY logic tests.
+// Chart generation, the depot economy, encounters, scoring, and whole
+// voyages flown by the autopilot. Run with `node --test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildChart, shortestPath } from './game/src/world.js';
 import {
   PHASE, arrive, buyFuel, buyUpgrade, chooseEvent, createGame, fuelCost,
   investigateSite, repairHull, routePreview, scanSystem, solCost, streakBonus,
-  surveyPlanet, travelTo, voyageSummary,
+  surveyPlanet, systemKnown, travelTo, voyageSummary,
 } from './game/src/state.js';
 import { autopilotStep } from './game/src/shots.js';
 
+const CHART_SEEDS = [1, 7, 42, 1234, 99999];
+
+function freshVoyage(seed = 7, mode = 'surveyor') {
+  return createGame(seed, mode);
+}
+
+function flyToEnd(state, cap = 600) {
+  for (let i = 0; i < cap && state.phase !== PHASE.OVER; i += 1) autopilotStep(state);
+  return state;
+}
+
+function neighbourIds(state) {
+  return state.chart.neighbours[state.at].map((edge) => edge.to);
+}
+
 test('every chart is connected and the beacon is reachable', () => {
-  for (const seed of [1, 7, 42, 1234, 99999]) {
+  for (const seed of CHART_SEEDS) {
     const chart = buildChart(seed);
-    assert.equal(chart.systems.length, 17);
-    for (const s of chart.systems) {
-      assert.ok(shortestPath(chart, chart.startId, s.id), `seed ${seed}: system ${s.id} unreachable`);
-    }
-    assert.ok(shortestPath(chart, chart.startId, chart.beaconId).length >= 3);
+    assert.equal(chart.systems.length, 17, `seed ${seed}: wrong system count`);
     assert.notEqual(chart.startId, chart.beaconId);
+    for (const system of chart.systems) {
+      assert.ok(
+        shortestPath(chart, chart.startId, system.id),
+        `seed ${seed}: system ${system.id} unreachable`,
+      );
+    }
+    const road = shortestPath(chart, chart.startId, chart.beaconId);
+    assert.ok(road.length >= 3, `seed ${seed}: beacon road too short`);
   }
 });
 
 test('the same seed grows the same chart', () => {
-  const a = buildChart(7);
-  const b = buildChart(7);
-  assert.deepEqual(
-    a.systems.map((s) => [s.name, Math.round(s.x), Math.round(s.y), s.planets.length]),
-    b.systems.map((s) => [s.name, Math.round(s.x), Math.round(s.y), s.planets.length]),
+  const first = buildChart(7);
+  const second = buildChart(7);
+  const fingerprint = (chart) => chart.systems.map(
+    (s) => [s.name, Math.round(s.x), Math.round(s.y), s.planets.length],
   );
-  assert.equal(a.routes.length, b.routes.length);
+  assert.deepEqual(fingerprint(first), fingerprint(second));
+  assert.equal(first.routes.length, second.routes.length);
 });
 
 test('start system has a depot and is cataloged at departure', () => {
-  const state = createGame(7, 'surveyor');
+  const state = freshVoyage();
   const start = state.chart.systems[state.at];
   assert.equal(start.station, true);
   assert.equal(start.cataloged, true);
@@ -42,16 +62,17 @@ test('start system has a depot and is cataloged at departure', () => {
 });
 
 test('fuel and sol costs grow with distance', () => {
-  const state = createGame(7, 'surveyor');
+  const state = freshVoyage();
   assert.ok(fuelCost(state, 400) > fuelCost(state, 100));
   assert.ok(solCost(400) > solCost(100));
   assert.equal(solCost(10), 1);
+  const stockCost = fuelCost(state, 400);
   state.upgrades.drive = true;
-  assert.ok(fuelCost(state, 400) < fuelCost(createGame(7, 'surveyor'), 400));
+  assert.ok(fuelCost(state, 400) < stockCost);
 });
 
 test('travel burns fuel and sols, arrival catalogs the destination', () => {
-  const state = createGame(7, 'surveyor');
+  const state = freshVoyage();
   const edge = state.chart.neighbours[state.at][0];
   const preview = routePreview(state, edge.to);
   const fuelBefore = state.fuel;
@@ -65,16 +86,28 @@ test('travel burns fuel and sols, arrival catalogs the destination', () => {
 });
 
 test('travel refuses non-neighbours and empty tanks', () => {
-  const state = createGame(7, 'surveyor');
-  const far = state.chart.systems.find((s) => !state.chart.neighbours[state.at].some((e) => e.to === s.id) && s.id !== state.at);
+  const state = freshVoyage();
+  const reachable = new Set(neighbourIds(state));
+  const far = state.chart.systems.find((s) => s.id !== state.at && !reachable.has(s.id));
   assert.equal(travelTo(state, far.id), false);
   state.fuel = 1;
+  assert.equal(travelTo(state, state.chart.neighbours[state.at][0].to), false);
+});
+
+test('route previews price neighbours and refuse strangers', () => {
+  const state = freshVoyage();
   const edge = state.chart.neighbours[state.at][0];
-  assert.equal(travelTo(state, edge.to), false);
+  const preview = routePreview(state, edge.to);
+  assert.equal(preview.fuel, fuelCost(state, edge.dist));
+  assert.equal(preview.sols, solCost(edge.dist));
+  assert.equal(preview.affordable, true);
+  const reachable = new Set(neighbourIds(state));
+  const stranger = state.chart.systems.find((s) => s.id !== state.at && !reachable.has(s.id));
+  assert.equal(routePreview(state, stranger.id), null);
 });
 
 test('scan reveals, survey pays data once and costs a sol', () => {
-  const state = createGame(7, 'surveyor');
+  const state = freshVoyage();
   const here = state.chart.systems[state.at];
   here.scanned = false;
   assert.equal(scanSystem(state), true);
@@ -88,10 +121,9 @@ test('scan reveals, survey pays data once and costs a sol', () => {
 });
 
 test('station economy: fuel, repairs and upgrades respect credits', () => {
-  const state = createGame(7, 'surveyor');
+  const state = freshVoyage();
   state.fuel = 10;
-  const bought = buyFuel(state, 20);
-  assert.equal(bought, 20);
+  assert.equal(buyFuel(state, 20), 20);
   assert.equal(state.fuel, 30);
   state.hull = 40;
   const repaired = repairHull(state, 999);
@@ -106,7 +138,7 @@ test('station economy: fuel, repairs and upgrades respect credits', () => {
 });
 
 test('events resolve through choices and apply their effects', () => {
-  const state = createGame(7, 'surveyor');
+  const state = freshVoyage();
   const here = state.chart.systems[state.at];
   here.derelict = { name: 'SSV Test', looted: false };
   assert.equal(investigateSite(state, 'derelict'), true);
@@ -119,8 +151,7 @@ test('events resolve through choices and apply their effects', () => {
 test('the autopilot finishes voyages and usually reaches the beacon', () => {
   let wins = 0;
   for (const seed of [3, 7, 11, 19, 23, 42, 77, 101]) {
-    const state = createGame(seed, 'surveyor');
-    for (let i = 0; i < 600 && state.phase !== PHASE.OVER; i += 1) autopilotStep(state);
+    const state = flyToEnd(freshVoyage(seed));
     assert.equal(state.phase, PHASE.OVER, `seed ${seed} never ended`);
     assert.ok(state.finalScore >= 0);
     if (state.outcome === 'beacon') wins += 1;
@@ -128,16 +159,30 @@ test('the autopilot finishes voyages and usually reaches the beacon', () => {
   assert.ok(wins >= 5, `autopilot won only ${wins}/8 voyages`);
 });
 
+test('reaching the Core Beacon wins and pays the arrival bonuses', () => {
+  const state = freshVoyage();
+  const beaconId = state.chart.beaconId;
+  state.at = state.chart.neighbours[beaconId][0].to;
+  state.fuel = 500;
+  state.solsLeft = 40;
+  assert.equal(travelTo(state, beaconId), true);
+  arrive(state);
+  assert.equal(state.phase, PHASE.OVER);
+  assert.equal(state.outcome, 'beacon');
+  assert.ok(state.finalScore >= 500);
+  assert.equal(voyageSummary(state).outcome, 'beacon');
+});
+
 test('deep black is harsher than cadet on the same chart', () => {
-  const cadet = createGame(7, 'cadet');
-  const deep = createGame(7, 'deepblack');
+  const cadet = freshVoyage(7, 'cadet');
+  const deep = freshVoyage(7, 'deepblack');
   assert.ok(deep.solsLeft < cadet.solsLeft);
   assert.ok(deep.fuel < cadet.fuel);
   assert.ok(deep.mode.hazardChance > cadet.mode.hazardChance);
 });
 
 test('a stranded ship ends the voyage', () => {
-  const state = createGame(7, 'surveyor');
+  const state = freshVoyage();
   const here = state.chart.systems[state.at];
   here.station = false;
   state.fuel = 0;
@@ -155,7 +200,7 @@ test('survey streak pays bonus data and travel breaks it', () => {
   assert.equal(streakBonus(2), 2);
   assert.equal(streakBonus(3), 4);
   assert.equal(streakBonus(9), 6); // capped
-  const state = createGame(7, 'surveyor');
+  const state = freshVoyage();
   const here = state.chart.systems[state.at];
   here.planets.forEach((p) => { p.hasRuins = false; p.hasLife = false; p.sings = false; });
   here.artifact = null;
@@ -174,21 +219,38 @@ test('survey streak pays bonus data and travel breaks it', () => {
 });
 
 test('every chart guarantees a depot network and sector labels', () => {
-  for (const seed of [1, 7, 42, 1234, 99999, 555]) {
+  for (const seed of [...CHART_SEEDS, 555]) {
     const chart = buildChart(seed);
     const depots = chart.systems.filter((s) => s.station).length;
     assert.ok(depots >= 3, `seed ${seed}: only ${depots} depots`);
     assert.equal(chart.systems[chart.startId].station, true);
-    for (const s of chart.systems) {
-      assert.ok(typeof s.sector === 'string' && s.sector.length > 0);
+    for (const system of chart.systems) {
+      assert.ok(typeof system.sector === 'string' && system.sector.length > 0);
     }
   }
 });
 
+test('a Deep Scanner reveals neighbouring systems', () => {
+  const state = freshVoyage();
+  const neighbour = state.chart.systems[state.chart.neighbours[state.at][0].to];
+  neighbour.visited = false;
+  neighbour.scanned = false;
+  assert.equal(systemKnown(state, neighbour), false);
+  state.upgrades.scanner = true;
+  assert.equal(systemKnown(state, neighbour), true);
+});
+
 test('a singing crystal world opens the chorus event', () => {
-  const state = createGame(7, 'surveyor');
+  const state = freshVoyage();
   const here = state.chart.systems[state.at];
-  here.planets[0] = { ...here.planets[0], type: 'crystal', sings: true, hasRuins: false, hasLife: false, surveyed: false };
+  here.planets[0] = {
+    ...here.planets[0],
+    type: 'crystal',
+    sings: true,
+    hasRuins: false,
+    hasLife: false,
+    surveyed: false,
+  };
   assert.equal(surveyPlanet(state, 0), true);
   assert.equal(state.phase, PHASE.EVENT);
   assert.equal(state.pendingEvent.id, 'crystal-chorus');

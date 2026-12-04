@@ -1,19 +1,28 @@
-// The survey rules: state, travel, scanning, surveying, docking, events, and the
-// end of the voyage. Pure logic over a chart — no DOM, no canvas — so the tests
-// can fly whole voyages headlessly and the autopilot can play the same rules.
-// Revision notes: a survey-streak bonus rewards finishing a system in one stay,
-// crystal worlds can open the chorus event, the log names each system's sector,
-// and voyage stats (best streak, systems visited) feed the end screen.
+// The voyage rules.
+// Pure logic over a chart — no DOM, no canvas — so tests can fly whole
+// voyages headlessly and the screenshot autopilot plays by the same rules
+// as the captain. Everything here mutates a single state object; the UI
+// reads it, the renderer draws it, and this module alone decides what a
+// decision costs.
 import { MODES, PRICES, SCORE, SHIP, STREAK, UPGRADES } from './config.js';
-import { buildChart, shortestPath } from './world.js';
 import { ROUTE_EVENTS, SURVEY_EVENTS } from './events.js';
 import { makeRng, rngChance, rngPick } from './random.js';
+import { buildChart, shortestPath } from './world.js';
 
-export const PHASE = { TITLE: 'title', PLAY: 'play', EVENT: 'event', TRAVEL: 'travel', OVER: 'over' };
+export const PHASE = {
+  TITLE: 'title',
+  PLAY: 'play',
+  EVENT: 'event',
+  TRAVEL: 'travel',
+  OVER: 'over',
+};
 
+const LOG_LIMIT = 120;
+
+// --- Pricing a hop -----------------------------------------------------------
 export function fuelCost(state, dist) {
-  const driveFactor = state.upgrades.drive ? 0.8 : 1;
-  return Math.max(1, Math.round((dist / 100) * SHIP.fuelPer100 * driveFactor));
+  const driveSaving = state.upgrades.drive ? 0.8 : 1;
+  return Math.max(1, Math.round((dist / 100) * SHIP.fuelPer100 * driveSaving));
 }
 
 export function solCost(dist) {
@@ -28,17 +37,28 @@ export function hullCapacity(state) {
   return SHIP.hullMax + (state.upgrades.plating ? 30 : 0);
 }
 
-/** Bonus data for the survey that extends the current streak to `streak` links. */
+// Bonus data earned by the survey that extends the streak to `streak` links.
 export function streakBonus(streak) {
   if (streak <= 1) return 0;
   return Math.min(STREAK.maxBonus, (streak - 1) * STREAK.bonusPerLink);
 }
 
-function log(state, kind, text) {
+// --- The ship's log ----------------------------------------------------------
+function writeLog(state, kind, text) {
   state.log.push({ sol: state.sol, kind, text });
-  if (state.log.length > 120) state.log.splice(0, state.log.length - 120);
+  if (state.log.length > LOG_LIMIT) state.log.splice(0, state.log.length - LOG_LIMIT);
 }
 
+function catalogSystem(state, system) {
+  if (system.cataloged) return;
+  system.cataloged = true;
+  state.discoveries += 1;
+  const worlds = `${system.planets.length} planet${system.planets.length === 1 ? '' : 's'}`;
+  const depot = system.station ? ', depot station' : '';
+  writeLog(state, 'catalog', `${system.name} cataloged — ${system.starLabel} star, ${worlds}${depot}.`);
+}
+
+// --- Voyage lifecycle --------------------------------------------------------
 export function createGame(seed, modeKey = 'surveyor') {
   const mode = MODES[modeKey] ?? MODES.surveyor;
   const chart = buildChart(seed);
@@ -64,73 +84,33 @@ export function createGame(seed, modeKey = 'surveyor') {
     travel: null,
     outcome: null,
     discoveries: 0,
-    // Survey streak: consecutive surveys in the current system. Travel breaks it.
     streak: 0,
     bestStreak: 0,
     stats: { hops: 0, surveys: 0, eventsFaced: 0, creditsEarned: 0 },
   };
-  const start = chart.systems[state.at];
-  log(state, 'start', `Survey charter opened at ${start.name} (${start.sector} sector). Reach the Core Beacon and catalog what you find.`);
-  catalogSystem(state, start);
+  const home = chart.systems[state.at];
+  writeLog(
+    state,
+    'start',
+    `Survey charter opened at ${home.name} (${home.sector} sector). Reach the Core Beacon and catalog what you find.`,
+  );
+  catalogSystem(state, home);
   return state;
 }
 
-function catalogSystem(state, system) {
-  if (system.cataloged) return;
-  system.cataloged = true;
-  state.discoveries += 1;
-  log(state, 'catalog', `${system.name} cataloged — ${system.starLabel} star, ${system.planets.length} planet${system.planets.length === 1 ? '' : 's'}${system.station ? ', depot station' : ''}.`);
+function spendSols(state, count) {
+  state.sol += count;
+  state.solsLeft -= count;
 }
 
-function applyFx(state, fx, sourceText) {
-  if (fx.fuel) state.fuel = Math.min(tankCapacity(state), state.fuel + fx.fuel);
-  if (fx.hull) state.hull = Math.min(hullCapacity(state), state.hull + fx.hull);
-  if (fx.credits) {
-    state.credits = Math.max(0, state.credits + fx.credits);
-    if (fx.credits > 0) state.stats.creditsEarned += fx.credits;
-  }
-  if (fx.data) {
-    state.data += fx.data;
-    state.discoveries += 1;
-  }
-  if (fx.sols) spendSols(state, fx.sols);
-  if (fx.artifact) {
-    const name = `Recovered artifact #${state.artifacts.length + 1}`;
-    state.artifacts.push(name);
-    state.discoveries += 1;
-    log(state, 'artifact', `Artifact recovered: ${name}.`);
-  }
-  if (sourceText) log(state, 'event', sourceText);
-  checkEnd(state);
-}
-
-function spendSols(state, n) {
-  state.sol += n;
-  state.solsLeft -= n;
-}
-
-function checkEnd(state) {
-  if (state.phase === PHASE.OVER) return;
-  if (state.hull <= 0) return endVoyage(state, 'hull');
-  if (state.at === state.chart.beaconId) return endVoyage(state, 'beacon');
-  if (state.solsLeft <= 0) return endVoyage(state, 'clock');
-  // Stranded: no reachable neighbour on remaining fuel and no way to buy more here.
-  const here = state.chart.systems[state.at];
-  const canMove = state.chart.neighbours[state.at].some((e) => fuelCost(state, e.dist) <= state.fuel);
-  if (!canMove && !(here.station && state.credits >= PRICES.fuelPerUnit)) {
-    return endVoyage(state, 'stranded');
-  }
-}
-
-function endVoyage(state, outcome) {
+function finishVoyage(state, outcome) {
   state.phase = PHASE.OVER;
   state.outcome = outcome;
   const cataloged = state.chart.systems.filter((s) => s.cataloged).length;
-  const won = outcome === 'beacon';
   let score = state.data * SCORE.perData
     + cataloged * SCORE.perSystemCataloged
     + state.artifacts.length * SCORE.perArtifact;
-  if (won) {
+  if (outcome === 'beacon') {
     score += SCORE.beaconBonus
       + state.fuel * SCORE.perFuelLeft
       + state.hull * SCORE.perHullLeft
@@ -139,16 +119,66 @@ function endVoyage(state, outcome) {
   state.finalScore = Math.round(score * state.mode.scoreScale);
   state.catalogedCount = cataloged;
   state.visitedCount = state.chart.systems.filter((s) => s.visited).length;
-  const lines = {
+  const epitaphs = {
     beacon: 'The Core Beacon answers your hail. Survey complete — the chart is yours.',
     hull: 'The hull gives way. The beacon of your ship joins the charts of the lost.',
     clock: 'The charter clock runs out. The beacon stays lit for a faster ship.',
     stranded: 'Tanks dry, no depot in reach. You drift, and log the stars you will not visit.',
   };
-  log(state, 'end', lines[outcome]);
+  writeLog(state, 'end', epitaphs[outcome]);
 }
 
-/** Begin a hop to a neighbouring system. Returns false if the hop is impossible. */
+// The four ways a voyage can close, checked in survival order: a breached
+// hull outranks everything, then the beacon, then the clock, then drift.
+function settleEnd(state) {
+  if (state.phase === PHASE.OVER) return;
+  if (state.hull <= 0) {
+    finishVoyage(state, 'hull');
+    return;
+  }
+  if (state.at === state.chart.beaconId) {
+    finishVoyage(state, 'beacon');
+    return;
+  }
+  if (state.solsLeft <= 0) {
+    finishVoyage(state, 'clock');
+    return;
+  }
+  // Stranded: no neighbour is affordable on the remaining fuel, and there
+  // is no depot here to buy more.
+  const here = state.chart.systems[state.at];
+  const reachable = state.chart.neighbours[state.at]
+    .some((edge) => fuelCost(state, edge.dist) <= state.fuel);
+  const canRefuelHere = here.station && state.credits >= PRICES.fuelPerUnit;
+  if (!reachable && !canRefuelHere) finishVoyage(state, 'stranded');
+}
+
+// Apply an encounter's effect patch. Gains clamp at the ship's capacities;
+// losses may take fuel or hull below zero, which settleEnd then judges.
+function applyEffects(state, effects, narration) {
+  if (effects.fuel) state.fuel = Math.min(tankCapacity(state), state.fuel + effects.fuel);
+  if (effects.hull) state.hull = Math.min(hullCapacity(state), state.hull + effects.hull);
+  if (effects.credits) {
+    state.credits = Math.max(0, state.credits + effects.credits);
+    if (effects.credits > 0) state.stats.creditsEarned += effects.credits;
+  }
+  if (effects.data) {
+    state.data += effects.data;
+    state.discoveries += 1;
+  }
+  if (effects.sols) spendSols(state, effects.sols);
+  if (effects.artifact) {
+    const name = `Recovered artifact #${state.artifacts.length + 1}`;
+    state.artifacts.push(name);
+    state.discoveries += 1;
+    writeLog(state, 'artifact', `Artifact recovered: ${name}.`);
+  }
+  if (narration) writeLog(state, 'event', narration);
+  settleEnd(state);
+}
+
+// --- Travel ------------------------------------------------------------------
+// Begin a hop to a neighbouring system. False if the hop is impossible.
 export function travelTo(state, systemId) {
   if (state.phase !== PHASE.PLAY) return false;
   const edge = state.chart.neighbours[state.at].find((e) => e.to === systemId);
@@ -165,7 +195,8 @@ export function travelTo(state, systemId) {
   return true;
 }
 
-/** Land the ship at the end of a hop: catalog, maybe an encounter, maybe the end. */
+// Land the ship at the end of a hop: catalog, maybe an encounter, maybe
+// the end of the voyage.
 export function arrive(state) {
   if (!state.travel) return;
   const dest = state.chart.systems[state.travel.to];
@@ -175,20 +206,21 @@ export function arrive(state) {
   dest.visited = true;
   catalogSystem(state, dest);
   if (dest.beacon) {
-    checkEnd(state);
+    settleEnd(state);
     return;
   }
   if (rngChance(state.rng, state.mode.hazardChance)) {
-    const ev = rngPick(state.rng, ROUTE_EVENTS);
-    state.pendingEvent = { ...ev, context: 'route' };
+    const drawn = rngPick(state.rng, ROUTE_EVENTS);
+    state.pendingEvent = { ...drawn, context: 'route' };
     state.phase = PHASE.EVENT;
     state.stats.eventsFaced += 1;
     return;
   }
-  checkEnd(state);
+  settleEnd(state);
 }
 
-/** Scan the current system: reveal its planets and sites in detail. */
+// --- Discovery ---------------------------------------------------------------
+// Scan the current system: reveal its worlds and sites in detail.
 export function scanSystem(state) {
   if (state.phase !== PHASE.PLAY) return false;
   const here = state.chart.systems[state.at];
@@ -200,35 +232,45 @@ export function scanSystem(state) {
   if (here.artifact && !here.artifact.claimed) finds.push('a strong artifact signature');
   const singing = here.planets.filter((p) => p.sings && !p.surveyed);
   if (singing.length > 0) finds.push(`a ringing crystal world (${singing[0].name})`);
-  log(state, 'scan', `Scan of ${here.name}: ${here.planets.map((p) => p.name).join(', ')}${finds.length ? `; also ${finds.join(', ')}` : ''}.`);
+  const worldList = here.planets.map((p) => p.name).join(', ');
+  const extras = finds.length > 0 ? `; also ${finds.join(', ')}` : '';
+  writeLog(state, 'scan', `Scan of ${here.name}: ${worldList}${extras}.`);
   return true;
 }
 
-function openSurveyEvent(state, id, planetName) {
-  const ev = SURVEY_EVENTS.find((e) => e.id === id);
-  if (!ev) return false;
-  state.pendingEvent = { ...ev, context: 'survey', planet: planetName };
+function openSurveyEvent(state, eventId, planetName) {
+  const found = SURVEY_EVENTS.find((entry) => entry.id === eventId);
+  if (!found) return false;
+  state.pendingEvent = { ...found, context: 'survey', planet: planetName };
   state.phase = PHASE.EVENT;
   state.stats.eventsFaced += 1;
   return true;
 }
 
-/** Survey one planet of the current system. Costs a sol; yields data, maybe an event. */
+// Survey one world of the current system. Costs a sol; pays data (plus any
+// streak bonus), and may open an encounter or hand over an artifact.
 export function surveyPlanet(state, planetIndex) {
   if (state.phase !== PHASE.PLAY) return false;
   const here = state.chart.systems[state.at];
   const planet = here.planets[planetIndex];
   if (!planet || planet.surveyed) return false;
+
   planet.surveyed = true;
   spendSols(state, 1);
   state.streak += 1;
   state.bestStreak = Math.max(state.bestStreak, state.streak);
   state.stats.surveys += 1;
+
   const bonus = streakBonus(state.streak);
   const gained = planet.data + bonus;
   state.data += gained;
   state.discoveries += 1;
-  log(state, 'survey', `${planet.name} surveyed (+${gained} data${bonus > 0 ? `, streak ×${state.streak} bonus +${bonus}` : ''}).`);
+  const streakNote = bonus > 0 ? `, streak ×${state.streak} bonus +${bonus}` : '';
+  writeLog(state, 'survey', `${planet.name} surveyed (+${gained} data${streakNote}).`);
+
+  // One discovery answers per survey, in wonder order: ruins outrank
+  // life-signs, which outrank a singing crystal world; a quiet world may
+  // still hand over the system's artifact.
   if (planet.hasRuins) {
     openSurveyEvent(state, 'ruins', planet.name);
   } else if (planet.hasLife) {
@@ -239,93 +281,105 @@ export function surveyPlanet(state, planetIndex) {
     here.artifact.claimed = true;
     state.artifacts.push(here.artifact.name);
     state.discoveries += 1;
-    log(state, 'artifact', `Artifact recovered on ${planet.name}: ${here.artifact.name}.`);
+    writeLog(state, 'artifact', `Artifact recovered on ${planet.name}: ${here.artifact.name}.`);
   }
-  if (state.phase === PHASE.PLAY) checkEnd(state);
+
+  if (state.phase === PHASE.PLAY) settleEnd(state);
   return true;
 }
 
-/** Investigate a site in the current system (derelict or anomaly). */
+// Investigate a site in the current system: a derelict or an anomaly.
 export function investigateSite(state, kind) {
   if (state.phase !== PHASE.PLAY) return false;
   const here = state.chart.systems[state.at];
+  let subject;
   if (kind === 'derelict') {
     if (!here.derelict || here.derelict.looted) return false;
     here.derelict.looted = true;
-    state.pendingEvent = { ...SURVEY_EVENTS.find((e) => e.id === 'derelict'), context: 'site', planet: here.derelict.name };
+    subject = here.derelict.name;
   } else if (kind === 'anomaly') {
     if (!here.anomaly) return false;
     here.anomaly = false;
-    state.pendingEvent = { ...SURVEY_EVENTS.find((e) => e.id === 'anomaly'), context: 'site', planet: here.name };
+    subject = here.name;
   } else {
     return false;
   }
+  const found = SURVEY_EVENTS.find((entry) => entry.id === kind);
+  state.pendingEvent = { ...found, context: 'site', planet: subject };
   state.phase = PHASE.EVENT;
   state.stats.eventsFaced += 1;
   return true;
 }
 
-/** Resolve the pending event with one of its choices. */
+// Resolve the pending encounter with one of its choices.
 export function chooseEvent(state, choiceIndex) {
   if (state.phase !== PHASE.EVENT || !state.pendingEvent) return false;
-  const choice = state.pendingEvent.choices[choiceIndex];
-  if (!choice) return false;
-  const outcome = choice.resolve(state.rng);
+  const chosen = state.pendingEvent.choices[choiceIndex];
+  if (!chosen) return false;
+  const resolved = chosen.resolve(state.rng);
   state.pendingEvent = null;
   state.phase = PHASE.PLAY;
-  applyFx(state, outcome.fx, outcome.text);
+  applyEffects(state, resolved.fx, resolved.text);
   return true;
 }
 
-/** Buy fuel at a station. Returns units bought. */
+// --- Depots ------------------------------------------------------------------
+// Buy fuel at a station. Returns the units actually taken on.
 export function buyFuel(state, units) {
   const here = state.chart.systems[state.at];
   if (state.phase !== PHASE.PLAY || !here.station) return 0;
   const room = tankCapacity(state) - state.fuel;
-  const bought = Math.max(0, Math.min(units, room, Math.floor(state.credits / PRICES.fuelPerUnit)));
+  const affordable = Math.floor(state.credits / PRICES.fuelPerUnit);
+  const bought = Math.max(0, Math.min(units, room, affordable));
   if (bought > 0) {
     state.fuel += bought;
     state.credits -= bought * PRICES.fuelPerUnit;
-    log(state, 'dock', `Took on ${bought} fuel at ${here.name} depot.`);
+    writeLog(state, 'dock', `Took on ${bought} fuel at ${here.name} depot.`);
   }
   return bought;
 }
 
-/** Repair hull at a station. Returns points repaired. */
+// Repair hull at a station. Ceramic plating halves the per-point price
+// (rounded up). Returns the points actually repaired.
 export function repairHull(state, points) {
   const here = state.chart.systems[state.at];
   if (state.phase !== PHASE.PLAY || !here.station) return 0;
-  const price = state.upgrades.plating ? Math.ceil(PRICES.repairPerPoint / 2) : PRICES.repairPerPoint;
+  const price = state.upgrades.plating
+    ? Math.ceil(PRICES.repairPerPoint / 2)
+    : PRICES.repairPerPoint;
   const missing = hullCapacity(state) - state.hull;
-  const done = Math.max(0, Math.min(points, missing, Math.floor(state.credits / price)));
-  if (done > 0) {
-    state.hull += done;
-    state.credits -= done * price;
-    log(state, 'dock', `Hull patched +${done} at ${here.name} depot.`);
+  const affordable = Math.floor(state.credits / price);
+  const repaired = Math.max(0, Math.min(points, missing, affordable));
+  if (repaired > 0) {
+    state.hull += repaired;
+    state.credits -= repaired * price;
+    writeLog(state, 'dock', `Hull patched +${repaired} at ${here.name} depot.`);
   }
-  return done;
+  return repaired;
 }
 
-/** Install an upgrade at a station. */
+// Install one of the four refits at a station.
 export function buyUpgrade(state, key) {
   const here = state.chart.systems[state.at];
   if (state.phase !== PHASE.PLAY || !here.station || state.upgrades[key]) return false;
-  const up = UPGRADES[key];
-  if (!up || state.credits < up.price) return false;
-  state.credits -= up.price;
+  const fitting = UPGRADES[key];
+  if (!fitting || state.credits < fitting.price) return false;
+  state.credits -= fitting.price;
   state.upgrades[key] = true;
-  log(state, 'dock', `${up.name} installed (${up.blurb}).`);
+  writeLog(state, 'dock', `${fitting.name} installed (${fitting.blurb}).`);
   return true;
 }
 
-/** Is a system's detail visible? Visited, scanned, or next door to a Deep Scanner. */
+// --- Queries the UI and autopilot share --------------------------------------
+// Is a system's detail visible? Visited, scanned, or next door to a ship
+// carrying a Deep Scanner.
 export function systemKnown(state, system) {
   if (system.visited || system.scanned) return true;
   if (!state.upgrades.scanner) return false;
-  return state.chart.neighbours[state.at].some((e) => e.to === system.id);
+  return state.chart.neighbours[state.at].some((edge) => edge.to === system.id);
 }
 
-/** Route preview for the UI: fuel and sols to a neighbour, and whether it is affordable. */
+// Course preview for a neighbour: fuel, sols, and whether the tanks allow it.
 export function routePreview(state, systemId) {
   const edge = state.chart.neighbours[state.at].find((e) => e.to === systemId);
   if (!edge) return null;
@@ -333,23 +387,20 @@ export function routePreview(state, systemId) {
   return { fuel, sols: solCost(edge.dist), affordable: fuel <= state.fuel };
 }
 
-/** The autopilot's next hop toward the beacon (used by screenshot scenes and tests). */
+// The next hop on the shortest road to the beacon (autopilot and tests).
 export function nextHopTowardBeacon(state) {
   const path = shortestPath(state.chart, state.at, state.chart.beaconId);
   return path && path.length > 1 ? path[1] : null;
 }
 
-/**
- * A one-line voyage summary for the end screen and the log's last page:
- * score inputs, the best survey streak, and how the road was travelled.
- */
+// The voyage in one object: score inputs, the best survey streak, and how
+// the road was travelled. Feeds the end screen.
 export function voyageSummary(state) {
-  const cataloged = state.chart.systems.filter((s) => s.cataloged).length;
   return {
     outcome: state.outcome,
     score: state.finalScore ?? 0,
     data: state.data,
-    cataloged,
+    cataloged: state.chart.systems.filter((s) => s.cataloged).length,
     visited: state.chart.systems.filter((s) => s.visited).length,
     artifacts: state.artifacts.length,
     bestStreak: state.bestStreak,

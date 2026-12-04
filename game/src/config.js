@@ -1,6 +1,11 @@
-// STARWARD SURVEY — tuning constants: the mission clock, the ship's tanks, prices,
-// the three difficulty modes, and the survey-streak bonus. Everything the rules in
-// state.js read lives here, so balance changes never touch logic.
+// STARWARD SURVEY — the balance sheet.
+// Every number the rules consult lives in this one module: chart geometry,
+// the ship's starting outfit, depot prices, the three charter modes, the
+// survey-streak ladder and the scoring table. state.js holds the logic;
+// this file holds the tuning, so a rebalance never rewrites a rule.
+
+// --- The survey region -------------------------------------------------------
+// World units are abstract chart units; routes are priced per 100 of them.
 export const WORLD = {
   width: 1680,
   height: 1050,
@@ -8,68 +13,58 @@ export const WORLD = {
   minSeparation: 210,
 };
 
+// --- The ship at departure ---------------------------------------------------
 export const SHIP = {
   startFuel: 72,
   tankBase: 100,
   hullMax: 100,
   startCredits: 60,
-  // Fuel burned per 100 world units of route length, before drive upgrades.
-  fuelPer100: 4.6,
-  // Sols a hop takes per 100 world units (rounded up, minimum 1).
-  solsPer100: 0.55,
+  fuelPer100: 4.6, // fuel burned per 100 units of route, before drive mods
+  solsPer100: 0.55, // sols per 100 units of route (rounded up, at least 1)
 };
 
+// --- Depot price list (credits) ----------------------------------------------
 export const PRICES = {
-  fuelPerUnit: 1, // credits per fuel unit at a station
-  repairPerPoint: 1, // credits per hull point
-  tankUpgrade: 120, // +40 max fuel
-  driveUpgrade: 150, // -20% fuel burn
-  scannerUpgrade: 100, // neighbours' contents shown without visiting
-  platingUpgrade: 130, // +30 max hull, repairs half price
+  fuelPerUnit: 1,
+  repairPerPoint: 1,
+  tankUpgrade: 120,
+  driveUpgrade: 150,
+  scannerUpgrade: 100,
+  platingUpgrade: 130,
 };
 
+function fitting(name, blurb, price) {
+  return { name, blurb, price };
+}
+
+// The four refits a depot can bolt on. Insertion order is the shop order.
 export const UPGRADES = {
-  tank: { name: 'Long-Haul Tank', blurb: '+40 fuel capacity', price: PRICES.tankUpgrade },
-  drive: { name: 'Ion-Weave Drive', blurb: '−20% fuel burn', price: PRICES.driveUpgrade },
-  scanner: { name: 'Deep Scanner', blurb: 'Neighbouring systems revealed', price: PRICES.scannerUpgrade },
-  plating: { name: 'Ceramic Plating', blurb: '+30 hull, repairs half price', price: PRICES.platingUpgrade },
+  tank: fitting('Long-Haul Tank', '+40 fuel capacity', PRICES.tankUpgrade),
+  drive: fitting('Ion-Weave Drive', '−20% fuel burn', PRICES.driveUpgrade),
+  scanner: fitting('Deep Scanner', 'Neighbouring systems revealed', PRICES.scannerUpgrade),
+  plating: fitting('Ceramic Plating', '+30 hull, repairs half price', PRICES.platingUpgrade),
 };
 
+function charter(label, blurb, sols, hazardChance, startFuelBonus, scoreScale) {
+  return { label, blurb, sols, hazardChance, startFuelBonus, scoreScale };
+}
+
+// Difficulty charters: clock length, encounter odds, departure fuel, score weight.
 export const MODES = {
-  cadet: {
-    label: 'Cadet',
-    blurb: 'A forgiving first survey. Generous clock, gentle space.',
-    sols: 64,
-    hazardChance: 0.22,
-    startFuelBonus: 20,
-    scoreScale: 0.8,
-  },
-  surveyor: {
-    label: 'Surveyor',
-    blurb: 'The standard charter. Fuel and time both bite.',
-    sols: 48,
-    hazardChance: 0.34,
-    startFuelBonus: 0,
-    scoreScale: 1,
-  },
-  deepblack: {
-    label: 'Deep Black',
-    blurb: 'Thin margins, hostile dark. For captains who chart their own luck.',
-    sols: 38,
-    hazardChance: 0.46,
-    startFuelBonus: -10,
-    scoreScale: 1.35,
-  },
+  cadet: charter('Cadet', 'A forgiving first survey. Generous clock, gentle space.', 64, 0.22, 20, 0.8),
+  surveyor: charter('Surveyor', 'The standard charter. Fuel and time both bite.', 48, 0.34, 0, 1),
+  deepblack: charter('Deep Black', 'Thin margins, hostile dark. For captains who chart their own luck.', 38, 0.46, -10, 1.35),
 };
 
-// Survey streak: consecutive planet surveys inside one system build a chain.
-// Each link past the first pays bonus data, so finishing a system beats
-// skimming one planet and jumping. Travelling breaks the chain.
+// Survey streak: back-to-back planet surveys in one system chain together.
+// Every link after the first adds bonus data (capped), rewarding a captain
+// who finishes a system instead of skimming it. A hop breaks the chain.
 export const STREAK = {
-  bonusPerLink: 2, // extra data per streak link beyond the first survey
-  maxBonus: 6, // the chain bonus never exceeds this on a single survey
+  bonusPerLink: 2,
+  maxBonus: 6,
 };
 
+// --- Scoring -----------------------------------------------------------------
 export const SCORE = {
   perData: 10,
   perSystemCataloged: 60,
@@ -80,7 +75,7 @@ export const SCORE = {
   perSolLeft: 6,
 };
 
-// Grade thresholds on the final score (after the mode's scoreScale).
+// Letter grades, best first; the first threshold the final score clears wins.
 export const GRADES = [
   { grade: 'S', min: 2600 },
   { grade: 'A', min: 2000 },

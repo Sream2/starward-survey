@@ -1,32 +1,55 @@
-// Ship sounds, synthesized with WebAudio: no audio files, nothing to download.
-// A low engine hum under thrust, a scan ping that answers, a chime when a
-// discovery lands, a soft two-note motif per survey. Everything degrades to
-// silence where audio is unavailable, and M mutes the master bus.
-let ctx = null;
-let master = null;
-let humNodes = null;
+// Ship sounds, synthesized live with WebAudio — no audio files to ship.
+// A scan ping that sweeps upward, a three-note chime for discoveries, a
+// survey motif that climbs with the streak, and a low engine hum under
+// thrust. Where WebAudio is missing every call quietly does nothing, and
+// the master bus can be muted with M.
+
+const MASTER_LEVEL = 0.16;
+
+let audioCtx = null;
+let masterBus = null;
+let humVoice = null;
 let muted = false;
 
 function ensureContext() {
-  if (ctx) return ctx;
-  const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
-  if (!AC) return null;
+  if (audioCtx) return audioCtx;
+  const ContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (!ContextCtor) return null;
   try {
-    ctx = new AC();
-    master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.16;
-    master.connect(ctx.destination);
+    audioCtx = new ContextCtor();
+    masterBus = audioCtx.createGain();
+    masterBus.gain.value = muted ? 0 : MASTER_LEVEL;
+    masterBus.connect(audioCtx.destination);
   } catch {
-    ctx = null;
+    audioCtx = null;
+    masterBus = null;
   }
-  return ctx;
+  return audioCtx;
 }
 
-/** Flip the master mute. Returns the new muted state. */
+// One enveloped oscillator note: quick attack, exponential decay to silence.
+function note({ freq, seconds, wave = 'sine', level = 0.5, glideTo = null, delay = 0 }) {
+  const ac = ensureContext();
+  if (!ac || !masterBus) return;
+  const startAt = ac.currentTime + delay;
+  const osc = ac.createOscillator();
+  const envelope = ac.createGain();
+  osc.type = wave;
+  osc.frequency.setValueAtTime(freq, startAt);
+  if (glideTo) osc.frequency.exponentialRampToValueAtTime(glideTo, startAt + seconds);
+  envelope.gain.setValueAtTime(0, startAt);
+  envelope.gain.linearRampToValueAtTime(level, startAt + 0.015);
+  envelope.gain.exponentialRampToValueAtTime(0.001, startAt + seconds);
+  osc.connect(envelope).connect(masterBus);
+  osc.start(startAt);
+  osc.stop(startAt + seconds + 0.05);
+}
+
+// Flip the master mute; returns the new muted state.
 export function toggleMute() {
   muted = !muted;
-  if (master && ctx) {
-    master.gain.linearRampToValueAtTime(muted ? 0 : 0.16, ctx.currentTime + 0.08);
+  if (masterBus && audioCtx) {
+    masterBus.gain.linearRampToValueAtTime(muted ? 0 : MASTER_LEVEL, audioCtx.currentTime + 0.08);
   }
   return muted;
 }
@@ -35,84 +58,66 @@ export function isMuted() {
   return muted;
 }
 
-function tone(freq, seconds, type = 'sine', gain = 0.5, slideTo = null, delay = 0) {
-  const ac = ensureContext();
-  if (!ac || !master) return;
-  const t0 = ac.currentTime + delay;
-  const osc = ac.createOscillator();
-  const g = ac.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, t0);
-  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + seconds);
-  g.gain.setValueAtTime(0, t0);
-  g.gain.linearRampToValueAtTime(gain, t0 + 0.015);
-  g.gain.exponentialRampToValueAtTime(0.001, t0 + seconds);
-  osc.connect(g).connect(master);
-  osc.start(t0);
-  osc.stop(t0 + seconds + 0.05);
-}
-
 export function soundClick() {
-  tone(660, 0.07, 'triangle', 0.25);
+  note({ freq: 660, seconds: 0.07, wave: 'triangle', level: 0.25 });
 }
 
 export function soundScan() {
-  tone(420, 0.5, 'sine', 0.35, 980);
-  tone(840, 0.35, 'sine', 0.18, 1400, 0.12);
+  note({ freq: 420, seconds: 0.5, level: 0.35, glideTo: 980 });
+  note({ freq: 840, seconds: 0.35, level: 0.18, glideTo: 1400, delay: 0.12 });
 }
 
 export function soundDiscovery() {
-  tone(523, 0.22, 'triangle', 0.4);
-  tone(659, 0.22, 'triangle', 0.4, null, 0.09);
-  tone(784, 0.34, 'triangle', 0.45, null, 0.18);
+  note({ freq: 523, seconds: 0.22, wave: 'triangle', level: 0.4 });
+  note({ freq: 659, seconds: 0.22, wave: 'triangle', level: 0.4, delay: 0.09 });
+  note({ freq: 784, seconds: 0.34, wave: 'triangle', level: 0.45, delay: 0.18 });
 }
 
-/**
- * The survey motif: two rising notes, pitched a step higher for each link in
- * the current survey streak, so a chain is audible before it is read.
- */
+// Two rising notes; each streak link lifts the pair a step, so a chain is
+// audible before the log line is read.
 export function soundSurvey(streak = 1) {
   const lift = Math.min(6, Math.max(0, streak - 1)) * 40;
-  tone(494 + lift, 0.16, 'triangle', 0.32);
-  tone(740 + lift, 0.24, 'triangle', 0.34, null, 0.08);
+  note({ freq: 494 + lift, seconds: 0.16, wave: 'triangle', level: 0.32 });
+  note({ freq: 740 + lift, seconds: 0.24, wave: 'triangle', level: 0.34, delay: 0.08 });
 }
 
 export function soundDock() {
-  tone(180, 0.16, 'square', 0.18, 120);
-  tone(320, 0.12, 'triangle', 0.25, null, 0.1);
+  note({ freq: 180, seconds: 0.16, wave: 'square', level: 0.18, glideTo: 120 });
+  note({ freq: 320, seconds: 0.12, wave: 'triangle', level: 0.25, delay: 0.1 });
 }
 
 export function soundAlarm() {
-  tone(880, 0.14, 'square', 0.16, 660);
-  tone(880, 0.14, 'square', 0.16, 660, 0.18);
+  note({ freq: 880, seconds: 0.14, wave: 'square', level: 0.16, glideTo: 660 });
+  note({ freq: 880, seconds: 0.14, wave: 'square', level: 0.16, glideTo: 660, delay: 0.18 });
 }
 
 export function soundArrival() {
-  tone(392, 0.18, 'triangle', 0.3);
-  tone(587, 0.26, 'triangle', 0.3, null, 0.1);
+  note({ freq: 392, seconds: 0.18, wave: 'triangle', level: 0.3 });
+  note({ freq: 587, seconds: 0.26, wave: 'triangle', level: 0.3, delay: 0.1 });
 }
 
+// Engine hum: a sawtooth growl through a low-pass filter, faded in and out.
 export function startHum() {
   const ac = ensureContext();
-  if (!ac || !master || humNodes) return;
+  if (!ac || !masterBus || humVoice) return;
   const osc = ac.createOscillator();
-  const g = ac.createGain();
   osc.type = 'sawtooth';
   osc.frequency.value = 55;
-  g.gain.setValueAtTime(0, ac.currentTime);
-  g.gain.linearRampToValueAtTime(0.05, ac.currentTime + 0.4);
   const filter = ac.createBiquadFilter();
   filter.type = 'lowpass';
   filter.frequency.value = 220;
-  osc.connect(filter).connect(g).connect(master);
+  const level = ac.createGain();
+  level.gain.setValueAtTime(0, ac.currentTime);
+  level.gain.linearRampToValueAtTime(0.05, ac.currentTime + 0.4);
+  osc.connect(filter).connect(level).connect(masterBus);
   osc.start();
-  humNodes = { osc, g };
+  humVoice = { osc, level };
 }
 
 export function stopHum() {
-  if (!ctx || !humNodes) return;
-  const { osc, g } = humNodes;
-  g.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.3);
-  osc.stop(ctx.currentTime + 0.35);
-  humNodes = null;
+  if (!audioCtx || !humVoice) return;
+  const { osc, level } = humVoice;
+  level.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.3);
+  osc.stop(audioCtx.currentTime + 0.35);
+  humVoice = null;
 }
