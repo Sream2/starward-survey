@@ -4,11 +4,30 @@
 [![rank](https://make.fun/badge/best-space-exploration-game-20261204-1200/Sream2/starward-survey/rank.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
 [![reward](https://make.fun/badge/best-space-exploration-game-20261204-1200/Sream2/starward-survey/reward.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
 
-**STARWARD SURVEY** is a space exploration game about route decisions. You captain
-a survey ship on a procedural star chart: every hop burns fuel and sols, every
-planet you survey pays data, and the Core Beacon waits at the far side of the
-chart. Reach it before the charter clock runs out — and bring back a log worth
-reading.
+**STARWARD SURVEY** is a space exploration game about route decisions under
+pressure. You captain a survey ship on a procedural star chart — **17
+systems, 40+ worlds, 12 kinds of encounter, 4 depot refits, 3 charters** —
+and every hop burns fuel and sols while the charter clock runs down. Scan
+systems, chain survey streaks, board derelicts, answer ghost signals, fit a
+Deep Scanner and watch the dark chart light up — then reach the **Core
+Beacon** before time, fuel or hull gives out, and bring back a ship's log
+worth reading.
+
+**At a glance**
+
+- **Explore:** 17 seeded systems (shareable chart numbers), each with 1–4
+  worlds — garden, crystal, gas, ice, lava, desert, rocky, ocean — plus
+  ruins, biosignatures, derelicts and anomalies to investigate.
+- **Decide:** routes are priced in fuel and sols before you commit; survey
+  streaks reward finishing a system; encounters (pirates, solar storms,
+  crystal choruses, a hail in your own voice from three sols in the future)
+  trade hull, fuel, credits, data and time.
+- **Progress:** depots sell fuel and repairs and fit four refits — Long-Haul
+  Tank, Ion-Weave Drive, Deep Scanner, Ceramic Plating — priced so a good
+  voyage actually earns them.
+- **Finish:** reach the Core Beacon for an S–D grade scored on data,
+  systems cataloged, artifacts and what you brought home unused. Three
+  charters: Cadet (64 sols), Surveyor (48), Deep Black (38, score ×1.35).
 
 ## Run it
 
