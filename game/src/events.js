@@ -56,7 +56,7 @@ export const ROUTE_EVENTS = [
     [
       choice('Answer the call', (rng) => outcome(
         'You tow the freighter clear and share your charts. Her captain presses credits into your hand and will not hear a refusal.',
-        { credits: rngInt(rng, 25, 45), sols: 1 },
+        { credits: rngInt(rng, 35, 60), sols: 1 },
       )),
       choice('Log it and fly on', () => outcome(
         'You log the position for the patrols and hold your course. The beacon fades astern.',
@@ -100,7 +100,7 @@ export const ROUTE_EVENTS = [
       choice('Stand and fight', (rng) => (rngChance(rng, 0.5)
         ? outcome(
           'Your survey lasers were never meant for this, but neither was their courage. They break off, leaving a cargo pod behind.',
-          { hull: -rngInt(rng, 4, 10), credits: rngInt(rng, 30, 55) },
+          { hull: -rngInt(rng, 4, 10), credits: rngInt(rng, 40, 70) },
         )
         : outcome(
           'A short, ugly exchange. They limp away; so do you.',
@@ -131,7 +131,7 @@ export const ROUTE_EVENTS = [
       choice('Answer and trade charts', (rng) => (rngChance(rng, 0.5)
         ? outcome(
           'The voice thanks you and sends a chart annotation in your own handwriting: a depot you had not cataloged, marked "trust this". The annotation is real.',
-          { data: 12, credits: rngInt(rng, 10, 25) },
+          { data: 12, credits: rngInt(rng, 15, 35) },
         )
         : outcome(
           'The voice repeats your words back, a half-second late, until the channel dissolves into static. The crew does not discuss it. The instruments recorded everything.',
@@ -159,7 +159,7 @@ export const ROUTE_EVENTS = [
       choice('Tow the pods for salvage', (rng) => (rngChance(rng, 0.65)
         ? outcome(
           'Two pods hold saleable machine parts. The depot brokers will pay well for these.',
-          { credits: rngInt(rng, 20, 40), sols: 1 },
+          { credits: rngInt(rng, 30, 55), sols: 1 },
         )
         : outcome(
           'The pods are empty husks and one is leaking something corrosive. You cut it loose fast.',
@@ -237,7 +237,7 @@ export const SURVEY_EVENTS = [
       choice('Board and salvage', (rng) => (rngChance(rng, 0.7)
         ? outcome(
           'Her tanks still hold fuel and her safe holds credits. You leave a beacon for her crew’s families.',
-          { fuel: rngInt(rng, 12, 22), credits: rngInt(rng, 15, 30), sols: 1 },
+          { fuel: rngInt(rng, 12, 22), credits: rngInt(rng, 20, 40), sols: 1 },
         )
         : outcome(
           'A trapped compartment vents as you cut in. You get out with a scorched suit and little else.',

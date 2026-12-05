@@ -6,7 +6,7 @@
 // decision costs.
 import { MODES, PRICES, SCORE, SHIP, STREAK, UPGRADES } from './config.js';
 import { ROUTE_EVENTS, SURVEY_EVENTS } from './events.js';
-import { makeRng, rngChance, rngPick } from './random.js';
+import { artifactName, makeRng, rngChance, rngPick } from './random.js';
 import { buildChart, shortestPath } from './world.js';
 
 export const PHASE = {
@@ -168,7 +168,7 @@ function applyEffects(state, effects, narration) {
   }
   if (effects.sols) spendSols(state, effects.sols);
   if (effects.artifact) {
-    const name = `Recovered artifact #${state.artifacts.length + 1}`;
+    const name = artifactName(state.rng);
     state.artifacts.push(name);
     state.discoveries += 1;
     writeLog(state, 'artifact', `Artifact recovered: ${name}.`);

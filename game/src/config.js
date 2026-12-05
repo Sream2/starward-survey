@@ -24,13 +24,16 @@ export const SHIP = {
 };
 
 // --- Depot price list (credits) ----------------------------------------------
+// Priced against a typical voyage's income (start 60cr plus two to four
+// paying encounters): one refit is reachable mid-voyage, two on a lucky
+// run, so the shop is a real decision instead of scenery.
 export const PRICES = {
   fuelPerUnit: 1,
   repairPerPoint: 1,
-  tankUpgrade: 120,
-  driveUpgrade: 150,
-  scannerUpgrade: 100,
-  platingUpgrade: 130,
+  tankUpgrade: 85,
+  driveUpgrade: 95,
+  scannerUpgrade: 60,
+  platingUpgrade: 80,
 };
 
 function fitting(name, blurb, price) {

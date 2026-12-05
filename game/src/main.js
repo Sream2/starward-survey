@@ -36,6 +36,7 @@ let seed = state.seed;
 const view = { time: 0, particles: [], scanPulse: null };
 let lastLogSeen = 0;
 let bannerTimer = 0;
+let pendingShotBanner = null;
 
 if (shotName) {
   const staged = stageShot(shotName, shotSeed);
@@ -43,6 +44,14 @@ if (shotName) {
   screen = staged.screen;
   seed = shotSeed;
   lastLogSeen = state.log.length;
+  // Staged scenes freeze the clock at a composed moment: orbit angles,
+  // scan rings and the discovery banner hold still for the camera.
+  view.time = staged.time ?? 14;
+  if (staged.scanPulse) view.scanPulse = { t: staged.scanPulse };
+  if (staged.banner) {
+    // els is built below; defer the banner text to just after wiring.
+    pendingShotBanner = staged.banner;
+  }
 }
 
 const byId = (id) => document.getElementById(id);
@@ -245,6 +254,7 @@ function renderTitle() {
     <div class="tkicker">DEEP SURVEY CHARTER · CHART ${seed}</div>
     <h1>STARWARD<br><span>SURVEY</span></h1>
     <p class="tagline">Chart a young arm of the galaxy. Reach the Core Beacon before the charter clock runs out — and bring back a log worth reading.</p>
+    <p class="tagline" style="color: var(--gold); font-size: 0.85rem; letter-spacing: 0.08em;">17 SYSTEMS · 40+ WORLDS · 12 ENCOUNTERS · 4 REFITS · 3 CHARTERS</p>
     <div class="modes">${modeButtons}</div>
     <button class="primary big" data-action="begin">Begin Survey</button>
     <button class="ghost" data-action="reroll">↻ New chart</button>
@@ -255,6 +265,8 @@ function renderTitle() {
     </div>
   </div>`;
   els.title.classList.toggle('show', screen === 'title');
+  // The title card owns the left of the screen; the log waits for play.
+  els.log.style.display = screen === 'title' ? 'none' : '';
 }
 
 function renderEnd() {
@@ -457,14 +469,16 @@ let lastTime = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
-  view.time += dt;
-  if (view.scanPulse) {
-    view.scanPulse.t += dt * 0.9;
-    if (view.scanPulse.t > 1.4) view.scanPulse = null;
-  }
-  if (bannerTimer > 0) {
-    bannerTimer -= dt;
-    if (bannerTimer <= 0) els.banner.classList.remove('show');
+  if (!shotName) {
+    view.time += dt;
+    if (view.scanPulse) {
+      view.scanPulse.t += dt * 0.9;
+      if (view.scanPulse.t > 1.4) view.scanPulse = null;
+    }
+    if (bannerTimer > 0) {
+      bannerTimer -= dt;
+      if (bannerTimer <= 0) els.banner.classList.remove('show');
+    }
   }
   if (!shotName && screen === 'play' && state.phase === PHASE.TRAVEL && state.travel) {
     state.travel.t += dt / (1.1 + state.travel.dist / 700);
@@ -482,4 +496,5 @@ function frame(now) {
 }
 
 refresh();
+if (pendingShotBanner) showBanner(pendingShotBanner);
 requestAnimationFrame(frame);

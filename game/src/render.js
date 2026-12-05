@@ -10,9 +10,9 @@ import { PLANET_TYPES } from './world.js';
 
 const PANEL_RESERVE = 356; // right-hand console width the chart must clear
 const TOP_RESERVE = 60; // top bar height the chart must clear
-const STAR_LAYER_COUNTS = [150, 90, 45];
+const STAR_LAYER_COUNTS = [210, 130, 65];
 const STAR_PARALLAX = [2, 5, 9];
-const NEBULA_HUES = [222, 262, 190, 320];
+const NEBULA_HUES = [222, 262, 190, 320, 155, 42];
 const HULL_POINTS = [
   [16, 0], [4, -3.2], [-4, -3.2], [-10, -8.5], [-8, -2.5],
   [-9, 0], [-8, 2.5], [-10, 8.5], [-4, 3.2], [4, 3.2],
@@ -59,13 +59,13 @@ export function createRenderer(canvas) {
       }
     });
     backdropNebulae = [];
-    for (let i = 0; i < 7; i += 1) {
+    for (let i = 0; i < 9; i += 1) {
       backdropNebulae.push({
         x: rng() * WORLD.width,
         y: rng() * WORLD.height,
-        r: 220 + rng() * 320,
+        r: 260 + rng() * 380,
         hue: NEBULA_HUES[i % NEBULA_HUES.length],
-        a: 0.05 + rng() * 0.05,
+        a: 0.11 + rng() * 0.1,
       });
     }
   }
@@ -95,9 +95,9 @@ export function createRenderer(canvas) {
 
   function paintSky(vt, time, driftX, driftY) {
     const sky = ctx.createLinearGradient(0, 0, 0, viewH);
-    sky.addColorStop(0, '#070b1d');
-    sky.addColorStop(0.55, '#050914');
-    sky.addColorStop(1, '#03050d');
+    sky.addColorStop(0, '#0c1434');
+    sky.addColorStop(0.55, '#081026');
+    sky.addColorStop(1, '#04060f');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, viewW, viewH);
 
@@ -117,12 +117,12 @@ export function createRenderer(canvas) {
       const shift = STAR_PARALLAX[star.layer];
       const p = project(vt, star.x + driftX * shift, star.y + driftY * shift);
       const twinkle = 0.55 + 0.45 * Math.sin(time * 1.6 + star.tw);
-      const alpha = 0.5 * twinkle + 0.2;
+      const alpha = 0.62 * twinkle + 0.28;
       ctx.fillStyle = star.warm
         ? `rgba(255, 226, 178, ${alpha})`
         : `rgba(200, 225, 255, ${alpha})`;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, star.r, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, star.r * 1.25, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -134,12 +134,22 @@ export function createRenderer(canvas) {
       const b = project(vt, chart.systems[route.b].x, chart.systems[route.b].y);
       const fromHere = route.a === state.at || route.b === state.at;
       const travelled = chart.systems[route.a].visited && chart.systems[route.b].visited;
+      // Travelled roads glow gold under a bright core: the voyage so far
+      // should read at a glance, even shrunk to a thumbnail.
+      if (travelled || fromHere) {
+        ctx.strokeStyle = 'rgba(255, 209, 102, 0.16)';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
       ctx.strokeStyle = fromHere
-        ? 'rgba(110, 231, 255, 0.55)'
+        ? 'rgba(140, 240, 255, 0.9)'
         : travelled
-          ? 'rgba(130, 170, 230, 0.45)'
-          : 'rgba(120, 155, 215, 0.26)';
-      ctx.lineWidth = fromHere ? 1.6 : 1;
+          ? 'rgba(150, 215, 255, 0.8)'
+          : 'rgba(130, 165, 225, 0.36)';
+      ctx.lineWidth = fromHere ? 2 : travelled ? 1.8 : 1.2;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -149,36 +159,70 @@ export function createRenderer(canvas) {
     if (state.selected != null && state.phase === 'play') {
       const from = project(vt, chart.systems[state.at].x, chart.systems[state.at].y);
       const to = project(vt, chart.systems[state.selected].x, chart.systems[state.selected].y);
-      ctx.strokeStyle = 'rgba(255, 209, 102, 0.9)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([7, 6]);
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.22)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.95)';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([8, 6]);
       ctx.beginPath();
       ctx.moveTo(from.x, from.y);
       ctx.lineTo(to.x, to.y);
       ctx.stroke();
       ctx.setLineDash([]);
     }
+    // Mid-hop wake: the road already flown behind the ship, lit gold.
+    if (state.travel) {
+      const pose = vesselPose(state, vt);
+      const from = project(vt, chart.systems[state.travel.from].x, chart.systems[state.travel.from].y);
+      const wake = ctx.createLinearGradient(from.x, from.y, pose.x, pose.y);
+      wake.addColorStop(0, 'rgba(255, 209, 102, 0)');
+      wake.addColorStop(1, 'rgba(255, 209, 102, 0.55)');
+      ctx.strokeStyle = wake;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(pose.x, pose.y);
+      ctx.stroke();
+    }
   }
 
   function paintWorldDisc(x, y, r, planet, time) {
     const kind = PLANET_TYPES[planet.type];
+    // Atmosphere glow so worlds read as places, not dots.
+    const halo = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 2.1);
+    halo.addColorStop(0, hsl(kind.hue, 80, 65, 0.32));
+    halo.addColorStop(1, hsl(kind.hue, 80, 65, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 2.1, 0, Math.PI * 2);
+    ctx.fill();
     const shade = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, r * 0.2, x, y, r);
-    shade.addColorStop(0, hsl(kind.hue, 75, 72, 1));
-    shade.addColorStop(0.6, hsl(kind.hue, 65, 48, 1));
-    shade.addColorStop(1, hsl(kind.hue, 60, 26, 1));
+    shade.addColorStop(0, hsl(kind.hue, 80, 78, 1));
+    shade.addColorStop(0.6, hsl(kind.hue, 70, 52, 1));
+    shade.addColorStop(1, hsl(kind.hue, 65, 28, 1));
     ctx.fillStyle = shade;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
+    // Rim light on the sunward edge.
+    ctx.strokeStyle = hsl(kind.hue, 85, 85, 0.55);
+    ctx.lineWidth = Math.max(1, r * 0.14);
+    ctx.beginPath();
+    ctx.arc(x, y, r - ctx.lineWidth / 2, Math.PI * 0.9, Math.PI * 1.7);
+    ctx.stroke();
 
     if (planet.type === 'gas') {
       ctx.save();
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.clip();
-      ctx.fillStyle = hsl(kind.hue, 60, 62, 0.5);
+      ctx.fillStyle = hsl(kind.hue, 65, 66, 0.55);
       ctx.fillRect(x - r, y - r * 0.35, r * 2, r * 0.22);
-      ctx.fillStyle = hsl(kind.hue, 55, 38, 0.5);
+      ctx.fillStyle = hsl(kind.hue, 60, 40, 0.55);
       ctx.fillRect(x - r, y + r * 0.12, r * 2, r * 0.18);
       ctx.restore();
     }
@@ -189,46 +233,55 @@ export function createRenderer(canvas) {
       const glints = planet.surveyed ? 2 : 3;
       for (let i = 0; i < glints; i += 1) {
         const ang = time * 1.4 + i * ((Math.PI * 2) / glints) + x * 0.01;
-        const gx = x + Math.cos(ang) * r * 0.72;
-        const gy = y + Math.sin(ang) * r * 0.72;
+        const gx = x + Math.cos(ang) * r * 0.78;
+        const gy = y + Math.sin(ang) * r * 0.78;
         const sparkle = 0.5 + 0.5 * Math.sin(time * 3 + i * 2.1);
-        ctx.fillStyle = hsl(kind.hue, 80, 88, 0.35 + 0.6 * sparkle);
+        ctx.fillStyle = hsl(kind.hue, 85, 90, 0.4 + 0.6 * sparkle);
         ctx.beginPath();
-        ctx.arc(gx, gy, Math.max(1.2, r * 0.16), 0, Math.PI * 2);
+        ctx.arc(gx, gy, Math.max(1.6, r * 0.22), 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
     if (planet.ring) {
-      ctx.strokeStyle = hsl(kind.hue, 50, 80, 0.75);
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = hsl(kind.hue, 55, 84, 0.9);
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.ellipse(x, y, r * 1.7, r * 0.5, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(x, y, r * 1.8, r * 0.52, -0.35, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     if (planet.surveyed) {
       ctx.fillStyle = 'rgba(140, 255, 190, 0.95)';
-      ctx.font = `bold ${Math.max(9, r)}px system-ui, sans-serif`;
+      ctx.font = `bold ${Math.max(10, r * 1.15)}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('✓', x, y + r * 0.4);
+      ctx.fillText('✓', x, y + r * 0.42);
     }
   }
 
-  function paintOrbits(vt, system, time, enlarged) {
+  // Orbit rings and world discs for one system. `tier` sizes the stage:
+  // 'here' (the system the ship is in), 'selected', or 'known' (any other
+  // charted system — small worlds, so the whole explored chart feels
+  // inhabited instead of one lit room in a dark house).
+  function paintOrbits(vt, system, time, tier) {
     const centre = project(vt, system.x, system.y);
+    const sizes = {
+      here: { base: 60, step: 36, r: 11, alpha: 0.3 },
+      selected: { base: 46, step: 28, r: 8, alpha: 0.24 },
+      known: { base: 38, step: 22, r: 5, alpha: 0.13 },
+    }[tier];
     system.planets.forEach((planet, i) => {
-      const orbitR = (34 + i * 22) * vt.scale * (enlarged ? 1.25 : 1);
+      const orbitR = (sizes.base + i * sizes.step) * vt.scale;
       const speed = 0.12 / (1 + i * 0.35);
       const ang = time * speed + i * 1.7 + system.id;
       const px = centre.x + Math.cos(ang) * orbitR;
       const py = centre.y + Math.sin(ang) * orbitR * 0.82;
-      ctx.strokeStyle = 'rgba(150, 190, 255, 0.18)';
+      ctx.strokeStyle = `rgba(150, 190, 255, ${sizes.alpha})`;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.ellipse(centre.x, centre.y, orbitR, orbitR * 0.82, 0, 0, Math.PI * 2);
       ctx.stroke();
-      paintWorldDisc(px, py, (enlarged ? 9 : 7) * vt.scale + 2, planet, time);
+      paintWorldDisc(px, py, sizes.r, planet, time);
     });
   }
 
@@ -250,59 +303,95 @@ export function createRenderer(canvas) {
       const known = system.visited || system.scanned || (state.upgrades.scanner && neighbourOfHere);
 
       // Star glow, then the core.
-      const glowR = system.starSize * vt.scale * 3.4;
+      const glowR = system.starSize * vt.scale * 4.4;
       const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowR);
-      glow.addColorStop(0, hsl(system.hue, 90, 70, 0.5));
-      glow.addColorStop(1, hsl(system.hue, 90, 60, 0));
+      glow.addColorStop(0, hsl(system.hue, 92, 72, 0.62));
+      glow.addColorStop(1, hsl(system.hue, 92, 60, 0));
       ctx.fillStyle = glow;
       ctx.beginPath();
       ctx.arc(p.x, p.y, glowR, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = hsl(system.hue, 85, 78, 1);
+      ctx.fillStyle = hsl(system.hue, 88, 80, 1);
       ctx.beginPath();
-      ctx.arc(p.x, p.y, Math.max(3, system.starSize * vt.scale * 0.62), 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, Math.max(4.2, system.starSize * vt.scale * 0.66), 0, Math.PI * 2);
       ctx.fill();
+      // Cataloged systems wear a thin chart ring: explored ground.
+      if (system.cataloged) {
+        ringAt(p, Math.max(9, system.starSize * vt.scale * 0.66 + 6), 'rgba(110, 231, 255, 0.45)', 1.2);
+      }
 
       if (system.beacon) {
-        const pulse = 1 + 0.25 * Math.sin(time * 3);
-        ringAt(p, 20 * vt.scale * pulse + 6, 'rgba(255, 209, 102, 0.9)', 2);
-        ctx.fillStyle = '#ffd166';
-        ctx.font = 'bold 11px system-ui, sans-serif';
+        // A light column and twin pulse rings: the goal should pull the
+        // eye from anywhere on the chart.
+        const beam = ctx.createLinearGradient(0, p.y - 190, 0, p.y + 46);
+        beam.addColorStop(0, 'rgba(255, 209, 102, 0)');
+        beam.addColorStop(0.75, 'rgba(255, 209, 102, 0.2)');
+        beam.addColorStop(1, 'rgba(255, 209, 102, 0.05)');
+        ctx.fillStyle = beam;
+        ctx.fillRect(p.x - 13, p.y - 190, 26, 236);
+        const pulse = 1 + 0.22 * Math.sin(time * 3);
+        ringAt(p, 20 * vt.scale * pulse + 7, 'rgba(255, 209, 102, 0.95)', 2.2);
+        ringAt(p, 32 * vt.scale * (2 - pulse) + 8, 'rgba(255, 209, 102, 0.4)', 1.6);
+        ctx.font = 'bold 12px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('CORE BEACON', p.x, p.y - 30 * vt.scale - 8);
+        const label = '◆ CORE BEACON';
+        const labelW = ctx.measureText(label).width + 16;
+        const labelY = p.y - 34 * vt.scale - 16;
+        ctx.fillStyle = 'rgba(46, 34, 4, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(p.x - labelW / 2, labelY - 12, labelW, 19, 6);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 209, 102, 0.7)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#ffd166';
+        ctx.fillText(label, p.x, labelY + 2);
       }
 
       if (system.station && known) {
-        const half = 13 * vt.scale + 4;
-        ctx.strokeStyle = 'rgba(140, 255, 190, 0.8)';
-        ctx.lineWidth = 1.4;
+        const half = 13 * vt.scale + 5;
+        ctx.strokeStyle = 'rgba(140, 255, 190, 0.95)';
+        ctx.lineWidth = 1.6;
         ctx.strokeRect(p.x - half, p.y - half, half * 2, half * 2);
+        ctx.fillStyle = 'rgba(140, 255, 190, 0.9)';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2);
+        ctx.fill();
       }
-      if (isSelected) ringAt(p, 17 * vt.scale + 6, 'rgba(255, 209, 102, 0.95)', 2);
-      if (isHere) ringAt(p, 22 * vt.scale + 8, 'rgba(110, 231, 255, 0.85)', 1.6);
+      if (isSelected) ringAt(p, 17 * vt.scale + 7, 'rgba(255, 209, 102, 0.95)', 2.2);
+      if (isHere) ringAt(p, 22 * vt.scale + 9, 'rgba(110, 231, 255, 0.9)', 1.8);
 
       // Name label: visited systems always; the beacon, the selection and
       // charted neighbours of here, dimmer. Visited systems also wear
       // their sector underneath.
       if (system.visited || isSelected || system.beacon || neighbourOfHere) {
-        ctx.fillStyle = system.visited ? 'rgba(225, 240, 255, 0.95)' : 'rgba(170, 200, 240, 0.8)';
-        ctx.font = `${system.visited ? '600' : '400'} 11px system-ui, sans-serif`;
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+        ctx.shadowBlur = 4;
+        ctx.fillStyle = system.visited ? 'rgba(232, 244, 255, 0.97)' : 'rgba(180, 208, 245, 0.85)';
+        ctx.font = `${system.visited ? '600' : '400'} 12px system-ui, sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText(system.name, p.x, p.y + 26 * vt.scale + 12);
+        ctx.fillText(system.name, p.x, p.y + 26 * vt.scale + 13);
         if (system.visited && system.sector) {
-          ctx.fillStyle = 'rgba(140, 175, 220, 0.65)';
-          ctx.font = '400 9px system-ui, sans-serif';
-          ctx.fillText(`${system.sector} sector`, p.x, p.y + 26 * vt.scale + 24);
+          ctx.fillStyle = 'rgba(150, 185, 228, 0.75)';
+          ctx.font = '400 9.5px system-ui, sans-serif';
+          ctx.fillText(`${system.sector} sector`, p.x, p.y + 26 * vt.scale + 25);
         }
+        ctx.restore();
       }
     }
-    // Planet orbits: the system we are in, enlarged; the selected one,
-    // smaller, when its contents are known.
-    paintOrbits(vt, chart.systems[state.at], time, true);
-    if (state.selected != null && state.selected !== state.at) {
-      const selected = chart.systems[state.selected];
-      if (selected.scanned || state.upgrades.scanner) paintOrbits(vt, selected, time, false);
+    // Planet orbits: the system we are in, large; the selected one,
+    // medium; every other charted system, small — the explored chart
+    // should look inhabited everywhere the ship has been.
+    for (const system of chart.systems) {
+      if (system.id === state.at) continue;
+      if (system.id === state.selected) {
+        if (system.scanned || state.upgrades.scanner) paintOrbits(vt, system, time, 'selected');
+      } else if (system.visited || system.scanned) {
+        paintOrbits(vt, system, time, 'known');
+      }
     }
+    paintOrbits(vt, chart.systems[state.at], time, 'here');
   }
 
   // Where the ship is on screen, which way it faces, how hard it burns.
@@ -337,27 +426,29 @@ export function createRenderer(canvas) {
   function paintVessel(state, vt, particles) {
     const pose = vesselPose(state, vt);
     if (state.travel && pose.thrust > 0.05) {
-      particles.push({
-        x: pose.x - Math.cos(pose.angle) * 12,
-        y: pose.y - Math.sin(pose.angle) * 12,
-        vx: -Math.cos(pose.angle) * (30 + Math.random() * 30),
-        vy: -Math.sin(pose.angle) * (30 + Math.random() * 30),
-        life: 0.5,
-        hue: 200,
-      });
+      for (let i = 0; i < 3; i += 1) {
+        particles.push({
+          x: pose.x - Math.cos(pose.angle) * 14,
+          y: pose.y - Math.sin(pose.angle) * 14,
+          vx: -Math.cos(pose.angle) * (34 + Math.random() * 36),
+          vy: -Math.sin(pose.angle) * (34 + Math.random() * 36),
+          life: 0.55,
+          hue: 200,
+        });
+      }
     }
     ctx.save();
     ctx.translate(pose.x, pose.y);
     // A soft halo so the ship reads at a glance, even shrunk on a contact sheet.
-    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 26);
-    halo.addColorStop(0, 'rgba(110, 231, 255, 0.28)');
+    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 36);
+    halo.addColorStop(0, 'rgba(110, 231, 255, 0.36)');
     halo.addColorStop(1, 'rgba(110, 231, 255, 0)');
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(0, 0, 26, 0, Math.PI * 2);
+    ctx.arc(0, 0, 36, 0, Math.PI * 2);
     ctx.fill();
     ctx.rotate(pose.angle);
-    const shipScale = Math.max(1.15, vt.scale * 2.1);
+    const shipScale = Math.max(1.6, vt.scale * 2.5);
     ctx.scale(shipScale, shipScale);
     if (pose.thrust > 0.03) {
       const flame = (10 + Math.random() * 7) * pose.thrust;
@@ -419,10 +510,10 @@ export function createRenderer(canvas) {
     if (!pulse) return;
     const here = state.chart.systems[state.at];
     const centre = project(vt, here.x, here.y);
-    for (let ring = 0; ring < 2; ring += 1) {
-      const ringT = Math.max(0, pulse.t - ring * 0.18);
+    for (let ring = 0; ring < 3; ring += 1) {
+      const ringT = Math.max(0, pulse.t - ring * 0.16);
       if (ringT <= 0 || ringT > 1) continue;
-      ringAt(centre, ringT * 130 * vt.scale + 10, `rgba(110, 231, 255, ${(1 - ringT) * 0.8})`, 2);
+      ringAt(centre, ringT * 150 * vt.scale + 10, `rgba(110, 231, 255, ${(1 - ringT) * 0.9})`, 2.5);
     }
   }
 
@@ -440,16 +531,18 @@ export function createRenderer(canvas) {
     paintParticles(view.particles, dt);
   }
 
-  // Title-screen backdrop: the chart dimmed under the title card.
+  // Title-screen backdrop: the living chart under the title card — the
+  // voyage already under way, dimmed only enough for the title to sit on.
   function drawTitleBackdrop(state, view, dt) {
     buildBackdrop(state.chart.seed);
     const vt = chartTransform();
     paintSky(vt, view.time, Math.sin(view.time * 0.05) * 0.4, Math.cos(view.time * 0.04) * 0.3);
     ctx.save();
-    ctx.globalAlpha = 0.55;
+    ctx.globalAlpha = 0.88;
     paintRoutes(state, vt);
     paintSystems(state, vt, view.time);
     ctx.restore();
+    paintVessel(state, vt, view.particles);
     paintParticles(view.particles, dt);
   }
 
